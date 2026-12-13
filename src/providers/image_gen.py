@@ -314,11 +314,17 @@ class NvidiaNimProvider(ImageGenProvider):
                     "prompt": prompt,
                     "width": width,
                     "height": height,
+                }
+                # 2026-12-13: flux.2-klein-4b (endpoint 0) now 422s on any
+                # "seed" field at all ("extra_forbidden") -- a live API
+                # contract change, verified by direct call. The other two
+                # endpoints still document/accept seed, so only omit it
+                # for endpoint 0.
+                if i != 0:
                     # v35: honor seed=0; old ``seed or time`` turned an
                     # explicit 0 into a time-based seed (A/B tests pass
                     # deterministic_seed() which can legitimately be 0).
-                    "seed": seed if seed is not None else int(time.time()) % 100000,
-                }
+                    payload["seed"] = seed if seed is not None else int(time.time()) % 100000
                 data = json.dumps(payload).encode()
                 req = urllib.request.Request(
                     url, data=data,

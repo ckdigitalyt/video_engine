@@ -72,6 +72,39 @@ def test_nvidia_endpoints_contain_no_dead_route():
     assert not any("nvidia/flux.1-dev" in e for e in p.ENDPOINTS)
 
 
+def test_nvidia_klein_endpoint_omits_seed_other_endpoints_keep_it(monkeypatch):
+    """2026-12-13: flux.2-klein-4b (endpoint 0) started 422ing on any
+    "seed" field at all ("extra_forbidden" -- a live API contract
+    change, confirmed by a direct call). flux.1-dev/schnell still accept
+    it. Capture the actual request bodies sent to each endpoint (all 3
+    are tried and fail here, which is fine -- we only care what was
+    sent) and check seed is omitted only for endpoint 0."""
+    import json as _json
+    import urllib.request
+    from src.providers import image_gen
+
+    p = _provider()
+    p._api_key = "fake-key"
+    sent_bodies = []
+
+    def fake_urlopen(req, timeout=None):
+        sent_bodies.append(_json.loads(req.data.decode()))
+        raise RuntimeError("simulated network failure")
+
+    monkeypatch.setattr(image_gen.urllib.request, "urlopen", fake_urlopen)
+
+    try:
+        p.generate("a test prompt", "/tmp/_nim_seed_test.png", width=768, height=1344, seed=42)
+    except RuntimeError:
+        pass  # all 3 endpoints fail by design in this test -- fine
+
+    assert len(sent_bodies) == 3
+    assert "seed" not in sent_bodies[0], sent_bodies[0]
+    assert sent_bodies[0]["prompt"] == "a test prompt"
+    assert sent_bodies[1]["seed"] == 42
+    assert sent_bodies[2]["seed"] == 42
+
+
 def test_ai_still_circuit_breaker_disables_failing_provider(monkeypatch):
     """After 2 consecutive failures a provider is skipped (time-decayed)."""
     import mission_stills as ms
